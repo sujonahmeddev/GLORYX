@@ -46,5 +46,5 @@ mkdir -p teams assets templates backups logs
 [[ -f .env ]] || { cp .env.example .env; chmod 600 .env; printf 'Created .env from example. Edit ADMIN_PASSWORD before public use.\n'; }
 chmod 600 .env 2>/dev/null || true
 ok 'Dependencies installed. Runtime data was not changed.'
-printf '\nNext: edit %s/.env, then start with:\n  cd %q && ./gloryx.sh start\n' "$ROOT" "$ROOT"
-printf 'For the initial interactive account setup instead, use: .venv/bin/python main.py\n'
+printf '\nNext: edit %s/.env, then open the SSH control terminal with:\n  cd %q && ./gloryx.sh interactive\n' "$ROOT" "$ROOT"
+printf 'For saved-account background autoload, use: ./gloryx.sh start\n'

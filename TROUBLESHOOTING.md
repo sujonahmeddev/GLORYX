@@ -1,155 +1,121 @@
-# GLORYX troubleshooting
+# GLORYX SSH terminal troubleshooting
 
-Start with the managed status and recent application output:
+There is no browser dashboard or inbound HTTP service in the supported architecture. Operate through SSH and use local terminal commands.
+
+## Menu exits or password prompt fails
+
+Use a real interactive TTY over SSH:
 
 ```bash
+ssh -t USER@VPS_HOST
 cd "$HOME/GLORYX"
-./gloryx.sh status
- tail -n 100 logs/gloryx.log
+./gloryx.sh interactive
 ```
 
-For continuous output use `./gloryx.sh logs` and press Ctrl+C to leave the viewer. For systemd use `sudo journalctl -u gloryx.service -n 100 --no-pager`.
+Admin input is hidden. The default `sujon` works only if it is still the configured/stored admin password. Check `.env` privately; do not paste its contents into chat or tickets. Limit login attempts (the panel exits after three failures). If recovery is required, stop GLORYX and run `./gloryx.sh reset-admin`; it preserves other user records and makes a backup.
 
-## Python not found or too old
+If `getpass` reports that input cannot be hidden, use a proper terminal session rather than a non-interactive shell or CI runner.
+
+## Python not found / too old
 
 ```bash
 command -v python3
 python3 --version
 ```
 
-Install Python 3.10+ and the matching venv package using the distribution package manager. Ubuntu/Debian example:
+Install Python 3.10+ plus `python3-venv` from the trusted OS repository. Do not replace the system Python executable.
+
+## Install/venv/pip dependency failure
 
 ```bash
 sudo apt update
-sudo apt install -y python3 python3-venv python3-pip python3-dev
-```
-
-Do not replace `/usr/bin/python3` with a manually installed binary.
-
-## venv creation fails
-
-Install `python3-venv`. Then run `./install.sh` again. Existing `.venv` is reused rather than overwritten. If the environment is corrupted, preserve runtime JSON and `.env`, then deliberately remove/recreate only `.venv`:
-
-```bash
-cd "$HOME/GLORYX"
-./gloryx.sh stop
-mv .venv ".venv.old.$(date +%s)"
-python3 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -r requirements.txt
-```
-
-## pip or dependency installation errors
-
-Check network and package versions, then inspect pip's full error output:
-
-```bash
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -r requirements.txt
+sudo apt install -y python3-venv python3-pip python3-dev build-essential libffi-dev libssl-dev
+./install.sh
 .venv/bin/python -m pip check
 ```
 
-On minimal Debian/Ubuntu systems install build prerequisites:
+If pip reports a module is missing:
 
 ```bash
-sudo apt install -y build-essential python3-dev libffi-dev libssl-dev
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -c 'import rich, aiohttp, httpx, requests, Crypto, google.protobuf, google_play_scraper, protobuf_decoder'
 ```
 
-Do not install packages with system `pip` or `sudo pip`; use `.venv/bin/python -m pip`.
+Use the virtual environment's Python/pip; do not use `sudo pip`.
 
-## `ModuleNotFoundError`
+## ModuleNotFoundError
 
-Ensure the virtual environment's Python is used and requirements were installed:
+Confirm the correct interpreter and dependency state:
 
 ```bash
 cd "$HOME/GLORYX"
-.venv/bin/python -c 'import aiohttp, httpx, requests, Crypto, google.protobuf, google_play_scraper, protobuf_decoder'
-.venv/bin/python -m pip show aiohttp protobuf pycryptodome protobuf-decoder
+.venv/bin/python -m pip show rich aiohttp protobuf pycryptodome protobuf-decoder
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-If a named distribution is absent, reinstall `-r requirements.txt`. In Python, the import name can differ from the pip package name (for example, `Crypto` comes from `pycryptodome`).
-
-## Port already in use
-
-Find the listener:
+## `gloryx.sh start` says process already running or not running
 
 ```bash
-sudo ss -ltnp | grep ':20000'
+./gloryx.sh status
+./gloryx.sh logs
 ```
 
-Do not kill an unknown process. Stop the existing GLORYX instance with `./gloryx.sh stop` or its service manager. Alternatively change `WEB_PORT` in `.env` to a free port and restart; update reverse proxy and firewall settings to match.
+The helper records a PID in `.gloryx.pid`. It checks process identity before stopping. If a stale PID remains, confirm `ps -p PID -o pid,cmd` shows no GLORYX process, then remove only the stale `.gloryx.pid` file. Do not use broad `pkill -f python` commands.
 
-## Dashboard does not open
+## Bot process crashes or stops
 
-1. Check `./gloryx.sh status` and `tail -n 100 logs/gloryx.log`.
-2. Confirm `WEB_HOST` is correct and `WEB_PORT` matches the URL.
-3. Test locally on the VPS: `curl -i http://127.0.0.1:20000/api/ping`.
-4. Check firewall: `sudo ufw status` and your provider's network firewall.
-5. If using a proxy with `WEB_HOST=127.0.0.1`, test the proxy and its upstream. The app is plain HTTP behind the proxy.
-6. Do not expose the backend to the public internet while legacy API authorization gaps remain.
+```bash
+./gloryx.sh status || true
+tail -n 120 logs/gloryx.log
+.venv/bin/python -m pip check
+.venv/bin/python -m py_compile *.py
+```
 
-## Login fails
+Look for the first traceback/error. Common causes include unsupported Python, missing requirements, malformed `.env`, invalid account state, or external upstream failure. `./gloryx.sh start` uses saved accounts only; create accounts through the authenticated interactive menu first.
 
-- The initial `admin` user is only provisioned with the configured `ADMIN_PASSWORD` when there is no existing `users.json` admin record. A pre-existing admin record is preserved; changing `.env` does not automatically replace its user password.
-- Check that the wrapper loaded `.env`: `grep -n '^ADMIN_PASSWORD=' .env` (do not paste the output into support tickets) and check file permissions with `stat -c '%a %n' .env`.
-- The requested fresh-install default is `sujon`, but use a unique configured value in production. A mismatch between admin user login and the separate admin endpoint may be due to pre-existing state or a changed environment value.
-- Avoid deleting `users.json` to reset access; it can discard user records. Stop GLORYX and make a private backup before recovery. Use the existing account password-change functionality where possible. A manual reset process should be performed only by an authorized operator who understands the stored user data and current hashing format.
+## Guest generation / clan lookup fails
+
+These operations call existing external services. Check outbound DNS/network, upstream availability, credentials, region, and server compatibility. Failures can be caused by rate limits or protocol changes outside this VPS. Review `logs/gloryx.log` or the in-terminal event monitor. Do not report live-service success based on a successful menu action alone.
+
+## Account or token not listed
+
+The terminal view shows active in-memory state and saved account/team metadata. Check private files without printing token values into logs or shell history. Never paste account JSON or token cache contents into support requests. `Token management` prints masked identifiers and token-presence state, not token values.
 
 ## Permission denied
 
-Keep the project owned by the deployment account. Do not run the app as root. Fix project ownership only after verifying the path:
+Run under an unprivileged deployment user and ensure it owns the project and data directories. Verify the path before changing ownership:
 
 ```bash
 sudo chown -R "$USER":"$(id -gn)" "$HOME/GLORYX"
 chmod 600 "$HOME/GLORYX/.env"
 ```
 
-For systemd, confirm the configured `User=` can read code/config and write runtime JSON, logs, and teams data.
+Do not run GLORYX as root.
 
-## Application crashes or immediately exits
+## SSH disconnect / 24-7 process
+
+`./gloryx.sh start` backgrounds headless autoload and writes `logs/gloryx.log`; it survives SSH disconnect but not machine reboot. For reboot recovery, use the optional systemd service in DEPLOYMENT.md if available. Otherwise use a provider-supported process manager. `tmux` preserves an interactive session across disconnection but not necessarily reboot.
+
+## `systemctl` command not found
+
+This host may not use systemd. Do not assume it exists. Use `./gloryx.sh start/status/stop/restart` or the provider's supported process supervisor. tmux/screen are suitable for interactive sessions but do not provide boot-time restart by themselves.
+
+## Unexpected web/port concern
+
+The supported `main.py` startup does not call `create_web_app()` or bind a port. No firewall rule or public HTTP address is required. Legacy web handlers remain in the code for compatibility but are not started by GLORYX's terminal entry point. If some unrelated service is listening, identify it before changing firewall/process state:
 
 ```bash
-./gloryx.sh status || true
-tail -n 150 logs/gloryx.log
-.venv/bin/python -m pip check
-.venv/bin/python -m py_compile *.py
+sudo ss -ltnp
 ```
 
-Look for a traceback and resolve the first exception. Common causes include missing dependencies, occupied port, unsupported Python, malformed `.env`, or unavailable upstream services. The interactive `main.py` mode needs a terminal; use `./gloryx.sh start` for autoload background operation.
+## Git clone/update failure
 
-## Git clone or update failure
-
-Verify outbound connectivity and the repository URL. For private repo authentication, configure SSH keys or another GitHub-supported credential mechanism securely. Do not put a token in the clone URL. Before update, check local changes and back up data:
+Check repository URL and outbound GitHub connectivity. For private repos, configure SSH keys or another secure Git credential method; do not put tokens in a URL. Before updates:
 
 ```bash
-cd "$HOME/GLORYX"
 ./gloryx.sh backup
 git status --short
+./gloryx.sh update
 ```
 
-The managed update intentionally refuses a dirty worktree and uses `git pull --ff-only`. Review and resolve local changes deliberately rather than resetting or force-pulling.
-
-## Missing environment file or variables
-
-Create the file without overwriting an existing one:
-
-```bash
-cd "$HOME/GLORYX"
-cp -n .env.example .env
-nano .env
-chmod 600 .env
-```
-
-`gloryx.sh` sources the shell-style `.env`; directly executing Python does not. For direct launch, export variables in that shell with `set -a; . ./.env; set +a` first. If `ADMIN_PASSWORD` is absent, app fallback is `sujon`; do not deploy publicly with that default.
-
-## VPS reboot stops GLORYX
-
-`nohup` and a tmux session are not reboot services. On a systemd VPS, install and enable the unit in README's systemd section; check `systemctl status gloryx.service` and `journalctl`. In a restricted environment without systemd, use the provider's process supervisor or a user-level scheduler. The basic `gloryx.sh` helper does not install boot hooks.
-
-## `systemctl: command not found`
-
-The system may not use systemd or may be a restricted container. Do not install or assume systemd. Use `tmux`/`screen` for SSH-persistent sessions or the VPS provider's supported supervisor. Note that tmux/screen alone will not restart after machine reboot.
-
-## Bot/game operations fail while dashboard works
-
-The web process can start even when external game services, account credentials, or outbound routes are unavailable. Inspect logs and confirm service reachability, valid account data, and upstream compatibility. These operations were not verified by the deployment scripts. Do not disable certificate checks as a troubleshooting shortcut.
+The updater refuses a dirty working tree and uses fast-forward-only pulls. It preserves ignored runtime data and does not reset local changes.

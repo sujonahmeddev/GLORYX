@@ -94,8 +94,6 @@ REGION_LANG = {"ME":"ar","IND":"hi","ID":"id","VN":"vi","TH":"th","BD":"bn",
                "SG":"pt","US":"pt"}
 
 # =========================== CONFIG ===========================
-WEB_HOST = "0.0.0.0"
-WEB_PORT = 20333
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 ACCOUNTS_FILE = os.path.join(CURRENT_DIR, "accounts.json")
 TOKEN_CACHE_FILE = os.path.join(CURRENT_DIR, "token_cache.json")

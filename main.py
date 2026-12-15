@@ -65,8 +65,6 @@ from guest_generator import AccountGenerator, build_login_and_data_payloads
 
 # ==================== CONFIGURATION ====================
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-WEB_HOST = os.environ.get("WEB_HOST", "0.0.0.0")
-WEB_PORT = int(os.environ.get("WEB_PORT", "20000"))
 RELEASE_VERSION = "OB55"
 
 ACCOUNTS_FILE = os.path.join(CURRENT_DIR, "accounts.json")
@@ -3855,7 +3853,7 @@ def _mini_banner():
         pr = pad_tot - pl
         return f"  {N.EMERALD}┃{N.R}{' ' * pl}{txt}{' ' * pr}{N.EMERALD}┃{N.R}"
 
-    top_bar = f" {N.BG_GRN}{N.B} shazz {N.R}  {N.ICE}{N.B}BR RANK GLORY{N.R}  {N.SLATE}│{N.R}  {N.GOLD}{N.B}★ {glory_val}{N.R}  {N.SLATE}│{N.R}  {N.CYAN}{RELEASE_VERSION}{N.R} "
+    top_bar = f" {N.BG_GRN}{N.B} GLORYX {N.R}  {N.ICE}{N.B}BR RANK GLORY{N.R}  {N.SLATE}│{N.R}  {N.GOLD}{N.B}★ {glory_val}{N.R}  {N.SLATE}│{N.R}  {N.CYAN}{RELEASE_VERSION}{N.R} "
     
     art = [
     f"{N.ICE}{N.B}███ █ █ ███ ███ {N.GOLD}███{N.R}",
@@ -3864,7 +3862,7 @@ def _mini_banner():
     f"{N.ICE}{N.B}  █ █ █   █   █ {N.GOLD}  █{N.R}",
     f"{N.ICE}{N.B}███ █ █ ███ ███ {N.GOLD}  █{N.R}",
 ]
-    sub = f"{N.AMBER}◆{N.R} {N.ICE}shazz GG BOT V2{N.R} {N.SLATE}·{N.R} {N.MINT}@lsahilxx{N.R} {N.AMBER}◆{N.R}"
+    sub = f"{N.AMBER}◆{N.R} {N.ICE}GLORYX BOT{N.R} {N.SLATE}·{N.R} {N.MINT}@lsahilxx{N.R} {N.AMBER}◆{N.R}"
     foot = f"{N.SLATE}BD / IND{N.R}  {N.EMERALD}•{N.R}  {N.SLATE}Auto Bio · Banner · Homer{N.R}"
 
     print()
@@ -4674,82 +4672,37 @@ def _mini_terminal_wizard():
 
 
 async def main():
+    """SSH-only entry point. No HTTP server or externally reachable port is opened."""
     loop = asyncio.get_running_loop()
     main_task = asyncio.current_task()
     try:
         loop.add_signal_handler(signal.SIGTERM, main_task.cancel)
     except (NotImplementedError, RuntimeError, AttributeError):
         pass
-    web_runner = aiohttp.web.AppRunner(create_web_app(), access_log=None)
-    await web_runner.setup()
-    web_site = aiohttp.web.TCPSite(web_runner, WEB_HOST, WEB_PORT)
-    await web_site.start()
-    print_info(f"GLORYX Control Panel listening on http://{WEB_HOST}:{WEB_PORT}")
-    if "--autoload" in sys.argv:
-        _mini_banner()
-        cnt = await _load_and_start_existing_bots()
-        if cnt == 0:
-            print_warning("No existing accounts found to autoload.")
-    else:
-        wizard_res, wizard_extra = await asyncio.to_thread(_mini_terminal_wizard)
-        if wizard_res == "SKIP":
-            _mini_banner()
-            launch_list = [
-                (str(a["uid"]).strip(), str(a["password"]).strip(),
-                 str(a.get("region", "")).strip() or "BD",
-                 str(a.get("clan_id", "")).strip() or None,
-                 str(a.get("account_id") or a["uid"]),
-                 str(a.get("name") or f"shazz_{str(a['uid'])[-4:]}"),
-                 str(a.get("clan_id", "")).strip() or None)
-                for a in wizard_extra
-            ]
-        elif not wizard_res:
-            _mini_err("No accounts were created. Exiting...")
-            return
-        else:
-            created_accounts = wizard_res
-            failed_join_uids = wizard_extra
-            _mini_banner()
-            launch_list = [
-                (a["uid"], a["password"], a.get("region", "BD"),
-                 a.get("clan_id") if str(a["uid"]) in failed_join_uids else None,
-                 str(a.get("account_id") or a["uid"]),
-                 str(a.get("name") or f"shazz_{str(a['uid'])[-4:]}"),
-                 a.get("clan_id"))
-                for a in created_accounts
-            ]
-
-        total_squads = max(1, (len(launch_list) + 3) // 4)
-        _print_mini_box("SQUAD BOOT", f"Launching {len(launch_list)} bot(s) -> {total_squads} BR Squad(s)", datetime.now().strftime("%H:%M:%S"), _NEO.CYAN)
-        for idx, (uid, password, region, fallback_clan, acc_id, nick, target_clan) in enumerate(launch_list):
-            gid = f"squad_{(idx // 4) + 1}"
-            _register_worker_meta(uid, password, region, target_clan, gid)
-            bot_state.register_account(
-                uid=acc_id, nickname=nick, region=region,
-                level=2, exp=48, likes=0, auth_uid=uid,
-                group_id=gid, clan_id=target_clan or "",
-            )
-            bot_state.update_status(acc_id, "CONNECTING", 0)
-            task = asyncio.create_task(br_engine.account_loop_guest(
-                uid, password, region_override=region,
-                clan_override=fallback_clan, group_id=gid
-            ))
-            bot_state.account_workers[uid] = task
-            await asyncio.sleep(0.35)
-
-    supervisor_task = asyncio.create_task(_squad_supervisor_loop())
-    print_rule("shazz LIVE FEED · ALL SYSTEMS ONLINE", color=_NEO.EMERALD)
+    supervisor_task = None
     try:
-        while True:
-            await asyncio.sleep(1)
-    except (KeyboardInterrupt, asyncio.CancelledError):
-        print_warning("Shutting down all bots...")
-        supervisor_task.cancel()
-        for t in list(bot_state.account_workers.values()):
-            t.cancel()
-        await asyncio.gather(supervisor_task, *bot_state.account_workers.values(), return_exceptions=True)
+        if "--autoload" in sys.argv:
+            _mini_banner()
+            started = await _load_and_start_existing_bots()
+            if started == 0:
+                print_warning("No saved accounts found. Add accounts using the interactive terminal panel, then restart with --autoload.")
+            supervisor_task = asyncio.create_task(_squad_supervisor_loop())
+            print_rule("GLORYX HEADLESS BOT SERVICE · SSH LOGS", color=_NEO.EMERALD)
+            await asyncio.Event().wait()
+        else:
+            from terminal_panel import run_terminal_panel
+            await run_terminal_panel(sys.modules[__name__])
+    except (KeyboardInterrupt, asyncio.CancelledError, EOFError):
+        print_warning("Graceful shutdown requested; stopping bot workers...")
     finally:
-        await web_runner.cleanup()
+        if supervisor_task:
+            supervisor_task.cancel()
+        worker_tasks = list(bot_state.account_workers.values())
+        for task in worker_tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*(worker_tasks + ([supervisor_task] if supervisor_task else [])), return_exceptions=True)
+        bot_state.account_workers.clear()
         try:
             loop.remove_signal_handler(signal.SIGTERM)
         except (NotImplementedError, RuntimeError, AttributeError):
