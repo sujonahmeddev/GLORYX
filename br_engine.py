@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # ===================================================================
-#  SHAZZ BR RANK GLORY BOT (Create  Invite  Accept  PK  In-Game)
+#  GLORYX BR RANK BOT (Create  Invite  Accept  PK  In-Game)
 # ===================================================================
 import sys, asyncio, httpx, random, json, socket, struct, time, os, uuid
 import itertools, secrets, traceback, base64, collections, math

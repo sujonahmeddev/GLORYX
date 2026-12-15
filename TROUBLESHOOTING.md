@@ -12,7 +12,7 @@ cd "$HOME/GLORYX"
 ./gloryx.sh interactive
 ```
 
-Admin input is hidden. The default `sujon` works only if it is still the configured/stored admin password. Check `.env` privately; do not paste its contents into chat or tickets. Limit login attempts (the panel exits after three failures). If recovery is required, stop GLORYX and run `./gloryx.sh reset-admin`; it preserves other user records and makes a backup.
+Admin input is hidden. The default `sujon` works only if it is still the configured/stored admin password. Check `.env` privately; do not paste its contents into chat or tickets. Limit login attempts (the panel exits after three failures). If recovery is required, stop GLORYX and run `./gloryx.sh reset-admin`; it preserves other user records, updates `.env`, and makes a backup.
 
 If `getpass` reports that input cannot be hidden, use a proper terminal session rather than a non-interactive shell or CI runner.
 
