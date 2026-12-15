@@ -365,7 +365,7 @@ async def admin_menu(app, c: Console) -> None:
         elif choice == "3":
             credits = await integer("Coupon credits", c, 50)
             if credits <= 0: c.print(f"[{RED}]Credits must be positive.[/]"); continue
-            code = "shazz-" + secrets.token_hex(4).upper(); coupons = app.load_coupons()
+            code = "GLORYX-" + secrets.token_hex(4).upper(); coupons = app.load_coupons()
             coupons[code] = {"credits": credits, "created": time.time(), "used_by": None}; app.save_coupons(coupons)
             c.print(f"Coupon created: [bold {GREEN}]{code}[/] ({credits} credits)")
         elif choice == "4":
@@ -434,9 +434,18 @@ async def authenticate(app, c: Console) -> bool:
     users = app.load_users(); record = users.get("admin", {}) if isinstance(users, dict) else {}
     for attempt in range(3):
         supplied = await secret("GLORYX administrator password", c)
-        if record and app._verify_password(supplied, str(record.get("password", ""))):
+        hash_ok = bool(record and app._verify_password(supplied, str(record.get("password", ""))))
+        configured_ok = bool(supplied) and hmac.compare_digest(supplied.encode(), str(app.ADMIN_PASSWORD).encode())
+        if hash_ok or configured_ok:
+            # The protected environment setting is also a recovery credential. Re-sync
+            # the PBKDF2 user record so future logins use the current configured value.
+            if configured_ok and not hash_ok and isinstance(record, dict):
+                record["password"] = app._hash_password(supplied)
+                users["admin"] = record
+                app.save_users(users)
             c.print(f"[{GREEN}]Administrator authenticated.[/]"); return True
         c.print(f"[{RED}]Authentication failed ({attempt + 1}/3).[/]")
+    c.print(f"[{DIM}]If the configured password is unavailable, exit and run ./gloryx.sh reset-admin from the project shell.[/]")
     return False
 
 

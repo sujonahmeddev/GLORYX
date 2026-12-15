@@ -94,10 +94,10 @@ The background service uses `main.py --autoload`; it loads existing saved team/a
 
 Supported environment settings are in `.env.example`:
 
-- `ADMIN_PASSWORD`: initial admin password (`sujon` if unset). First admin authentication provisions the local admin record with a PBKDF2 password hash. Existing admin records are preserved.
+- `ADMIN_PASSWORD`: initial admin password (`sujon` if unset). First admin authentication provisions the local admin record with a PBKDF2 password hash. If the record predates the current configured value, the protected configured password is accepted once and the hash is synchronized. The old installer placeholder `change-this-before-deployment` is treated as unset for compatibility.
 - `AUTO_JOIN_CLAN_ID`: optional existing squad replacement clan behavior.
 
-The terminal panel verifies the stored admin password hash and prompts without echo. Change the password through menu option 10; the `.env` file is kept mode `600`. Recovery: stop the process and run `./gloryx.sh reset-admin`; it makes a private backup, reads a replacement password without echo, hashes it, and preserves other user records. Never remove `users.json` to reset access.
+The terminal panel verifies the stored admin password hash and prompts without echo. Change the password through menu option 10; the `.env` file is kept mode `600`. Recovery: stop the process and run `./gloryx.sh reset-admin`; it makes a private backup, reads a replacement password without echo, updates the PBKDF2 hash and protected `.env` value, and preserves other user records. Never remove `users.json` to reset access.
 
 ## Data and backups
 

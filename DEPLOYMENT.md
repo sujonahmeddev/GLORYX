@@ -113,7 +113,7 @@ Menu option 10 changes the admin password, updates the stored hash, and writes t
 ./gloryx.sh reset-admin
 ```
 
-The reset helper backs up first, reads the new value without echo, writes a salted hash, and retains other users. The menu accepts a terminal TTY; headless autoload does not request a password because it is not an interactive control session.
+The reset helper backs up first, reads the new value without echo, writes the PBKDF2 hash and `ADMIN_PASSWORD` into the mode-600 `.env`, and retains other users. The menu accepts a terminal TTY; headless autoload does not request a password because it is not an interactive control session.
 
 ## Backups, restore, and safe update
 

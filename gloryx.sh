@@ -80,14 +80,15 @@ case "${1:-}" in
     [[ "$first" == "$second" && ${#first} -ge 12 ]] || { unset first second; echo 'Passwords must match and be at least 12 characters.' >&2; exit 1; }
     "$0" backup
     GLORYX_RESET_PASSWORD="$first" "$PYTHON" - "$ROOT/users.json" <<'PY'
-import json, os, pathlib, sys, tempfile
+import json, os, pathlib, shlex, sys, tempfile
 import main
 path = pathlib.Path(sys.argv[1])
 with path.open(encoding='utf-8') as f:
     users = json.load(f)
 if not isinstance(users, dict) or not isinstance(users.get('admin'), dict):
     raise SystemExit('Refusing reset: users.json has no valid admin record; data was not changed.')
-users['admin']['password'] = main._hash_password(os.environ.pop('GLORYX_RESET_PASSWORD'))
+new_password = os.environ.pop('GLORYX_RESET_PASSWORD')
+users['admin']['password'] = main._hash_password(new_password)
 fd, tmp = tempfile.mkstemp(prefix='.users-', dir=path.parent, text=True)
 try:
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
@@ -99,10 +100,21 @@ except Exception:
     try: os.unlink(tmp)
     except OSError: pass
     raise
-print('Admin user password reset. Other user records were preserved.')
+env_path = path.parent / '.env'
+lines = env_path.read_text(encoding='utf-8').splitlines() if env_path.exists() else []
+setting = 'ADMIN_PASSWORD=' + shlex.quote(new_password)
+for i, line in enumerate(lines):
+    if line.startswith('ADMIN_PASSWORD='):
+        lines[i] = setting
+        break
+else:
+    lines.append(setting)
+env_path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+os.chmod(env_path, 0o600)
+print('Admin user password and protected .env setting reset. Other user records were preserved.')
 PY
     unset first second
-    echo 'Update ADMIN_PASSWORD in .env as well if you also use /api/admin/login, then restart.'
+    echo 'Admin user and ADMIN_PASSWORD are updated. Restart GLORYX to apply the new environment setting.'
     ;;
   backup)
     stamp=$(date -u +%Y%m%dT%H%M%S%NZ)
