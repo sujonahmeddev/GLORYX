@@ -1,60 +1,156 @@
-# GLORYX VPS deployment reference
+# GLORYX terminal deployment reference
 
-This document records what was checked in the repository and how the deployment helpers behave. For the beginner install sequence, follow [README.md](README.md).
+GLORYX is an SSH/TTY application. `main()` uses the Rich control terminal interactively or runs bot workers headlessly with `--autoload`. It **does not start an HTTP server**; do not open an inbound app port or configure a web reverse proxy. Legacy aiohttp handlers and old templates remain in source for compatibility but are not launched or served by the supported entry points.
 
-## Audited runtime configuration
+## Source-audited runtime
 
-| Item | Source-verified behavior |
+| Area | Verified details |
 |---|---|
-| Entry point | `main.py`; normal start runs `asyncio.run(main())`. |
-| Autoload switch | `--autoload` is checked in `main()` and loads saved teams/accounts. Without it, startup uses the existing interactive wizard. |
-| Web framework | aiohttp; `create_web_app()` registers routes. `main()` starts an aiohttp TCP site before beginning the wizard/autoload flow. |
-| Listener | `WEB_HOST`, default `0.0.0.0`; `WEB_PORT`, default `20000` (port can now be configured by environment). |
-| Main web routes | `/`, `/login`, `/dashboard`, `/index`, `/admin-panel`, `/admin-panel/`; static `/assets/`. |
-| API routes | `/api/ping`, `/api/stats`, `/api/state`, `/api/progress`, `/api/logs/clear`, `/api/create_team`, `/api/account/*`, `/api/teams`, `/api/team/delete`, `/api/clan/info`, `/api/auth/*`, `/api/user/*`, `/api/notices`, and `/api/admin/*`. The definitive registration list is `create_web_app()` in `main.py`. |
-| Data paths | Files beside `main.py`: `accounts.json`, `token_cache.json`, `devices.json`, `glory.json`, `clan_history.json`, `clan_state.json`, `users.json`, `coupons.json`, `notices.json`; squad data under `teams/`. Do not publish them. |
-| Env variables | `ADMIN_PASSWORD` (fallback `sujon`), `WEB_HOST` (fallback `0.0.0.0`), `WEB_PORT` (fallback `20000`), `AUTO_JOIN_CLAN_ID` (optional existing behavior). `gloryx.sh` exports `.env`; Python does not parse `.env` itself. |
-| Logging | Existing application prints to stdout/stderr. `gloryx.sh start` appends to `logs/gloryx.log`; systemd example logs to its configured file/journal. No built-in log rotation was found. |
-| Long-lived workers | Async account loops and squad supervisor; stop with Ctrl+C, `gloryx.sh stop`, or service manager. |
+| Interactive entry | `python main.py` / `./gloryx.sh interactive` imports `terminal_panel.py`, asks for admin authentication with hidden input, and displays the numbered terminal menu, including user/coupon/notice operations and the original verified account wizard. |
+| Headless entry | `python main.py --autoload` loads saved team/account records and runs workers plus the squad supervisor without prompting or opening a socket. |
+| Management | `gloryx.sh start|stop|restart|status|logs|backup|reset-admin|update`; helper uses a managed PID file and one log file. |
+| Runtime/backend | `br_engine.py` has account/game workers and BR match logic; `guest_generator.py` contains account generation; `homor_rudp.py` provides RUDP helpers; `message_ids.py` and protobuf modules remain intact. |
+| Persistent data | Runtime JSON beside `main.py`: accounts, token/device caches, glory, clan state/history, users, coupons, notices; squad JSON under `teams/`. Treat all as private. |
+| Supported environment | `ADMIN_PASSWORD` and optional existing `AUTO_JOIN_CLAN_ID`. `.env` is exported by `gloryx.sh`; the Python interpreter does not parse dotenv syntax itself. |
+| Python packages | `requirements.txt` includes existing network/crypto/protobuf dependencies plus Rich for the terminal panel. |
+| Logs | Application output is stdout/stderr. Helper redirects headless process output to `logs/gloryx.log`. No rotating file handler is implemented. |
+| Network | No inbound listener from supported launch commands. Outbound upstream game/API calls remain part of the original functions. |
 
-## Requirements and native packages
+## Installation and operation
 
-`requirements.txt` lists aiohttp, httpx, requests, pycryptodome, protobuf, google-play-scraper, protobuf-decoder, urllib3, and colorama. Install with the selected Python interpreter's pip inside `.venv`. Native TLS/crypto wheels are generally available; on a minimal image, `build-essential`, `python3-dev`, `libffi-dev`, and `libssl-dev` may be needed. `install.sh` can install those using apt when venv support is missing and privilege is available.
-
-Python 3.10+ is the deployment target. Runtime import was not verified in the coding environment because dependencies were not installed there. Validate with:
+Use README for the full Ubuntu/Debian copy-and-paste setup. Short path:
 
 ```bash
-.venv/bin/python -m pip check
-.venv/bin/python -c 'import aiohttp, httpx, requests, Crypto, google_play_scraper, protobuf_decoder, google.protobuf; import main; print("imports OK")'
+sudo apt update
+sudo apt install -y git python3 python3-venv python3-pip python3-dev build-essential libffi-dev libssl-dev tmux
+cd "$HOME"
+git clone https://github.com/sujonahmeddev/GLORYX.git
+cd "$HOME/GLORYX"
+chmod +x install.sh gloryx.sh
+./install.sh
+cp -n .env.example .env
+nano .env
+chmod 600 .env
+./gloryx.sh interactive
 ```
 
-The import invokes module initialization (creates `teams/`, `assets/`, and `templates/` if absent); it does not start bot workers or game network tasks.
+The `install.sh` script checks Python 3.10+, creates `.venv` only when missing, installs dependencies, creates local directories, and copies `.env.example` only when no `.env` exists. It does not overwrite accounts or tokens.
 
-## Scripts
+## Background operation / service lifecycle
 
-- `install.sh`: requires `python3`; verifies >=3.10; creates `.venv` only when absent; installs requirements; makes standard directories; copies `.env.example` only if `.env` is missing; does not write account JSON files.
-- `gloryx.sh start`: runs a background `main.py --autoload`, appends stdout/stderr to `logs/gloryx.log`, stores the PID in `.gloryx.pid`, and refuses a second managed process.
-- `gloryx.sh interactive`: execs `main.py` in the foreground for wizard setup. It does not use `--autoload`.
-- `stop`, `restart`, `status`, `logs`: operate on the managed PID/log.
-- `backup`: archives known data files if present, `.env`, and `teams/` to `backups/` with private file mode.
-- `reset-admin`: only while stopped; prompts for a 12+ character password, backs up first, updates the `admin` user hash atomically, and leaves other user records intact. It does not change `ADMIN_PASSWORD` for `/api/admin/login`.
-- `update`: creates a backup, refuses dirty Git worktrees, does fast-forward-only pull, and installs current requirements. It does not automatically restart; explicitly run `./gloryx.sh restart`.
+For one checkout, use only one process manager:
 
-The PID helper is intended for one operator and one process per checkout. For production reboot recovery, systemd is preferable when available. Do not mix systemd ownership with helper starts.
+```bash
+./gloryx.sh start       # nohup + main.py --autoload
+./gloryx.sh status
+./gloryx.sh logs        # follow; Ctrl+C ends viewer only
+./gloryx.sh stop
+./gloryx.sh restart
+```
 
-## HTTPS reverse proxy guidance
+To persist an interactive session across SSH disconnects, use `tmux`:
 
-The application is plain HTTP. When proxying from Nginx/Caddy on the same VPS, set `WEB_HOST=127.0.0.1` in `.env` and bind the proxy upstream to `127.0.0.1:20000`. Configure proxy TLS and a trusted access policy, and block public access to the backend port. Confirm the proxy's forwarded headers behavior for your setup. Do not assume TLS alone fixes missing route authorization.
+```bash
+tmux new -s gloryx
+cd "$HOME/GLORYX"
+./gloryx.sh interactive
+```
 
-## Security findings and known limitations
+Detach via Ctrl+B then D; reconnect with `tmux attach -t gloryx`. This does not normally relaunch after reboot.
 
-- Account and token cache data is sensitive. Do not commit, serve, or publicly back it up.
-- `SHAZZGUILDBOT.zip` is a supplied tracked archive which contains runtime data. Do not distribute it. Review and rotate any embedded tokens/credentials before publishing or deploying those values.
-- The project has a legacy API surface; not every API endpoint is protected by login. Put the service behind a private network/access gateway and do not expose it publicly until route authorization, CSRF protections, login throttling, cookie policy, and security headers are comprehensively reviewed.
-- A legacy account-generation request path uses disabled TLS certificate verification. Its upstream compatibility and security must be reviewed before use over untrusted networks.
-- The starter password `sujon` is not safe for internet exposure. Set a unique password before starting. The implementation's admin credential is also used by a separate admin login endpoint; do not share it.
-- Application state JSON writes are not a transactional database. Stop the process or take a consistent backup before restoring/replacing files.
+### Optional systemd for headless autoload
 
-## Verification status
+Only use when `systemctl` exists. Create the log directory first. Use a dedicated unprivileged account in production; this example uses the current account for simplicity:
 
-Syntax compilation can be checked locally with `python -m py_compile *.py`. The current environment lacked `aiohttp`; consequently dependency-resolved imports, live startup, dashboard access, login, actual data persistence, game services, and full stop/restart behavior were not verified as part of this documentation pass. Run the commands in this file on a staged VPS before production.
+```bash
+cd "$HOME/GLORYX"
+sudo tee /etc/systemd/system/gloryx.service >/dev/null <<EOF
+[Unit]
+Description=GLORYX headless bot workers
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$USER
+WorkingDirectory=$HOME/GLORYX
+EnvironmentFile=$HOME/GLORYX/.env
+ExecStart=$HOME/GLORYX/.venv/bin/python -u $HOME/GLORYX/main.py --autoload
+Restart=on-failure
+RestartSec=5
+UMask=0077
+StandardOutput=append:$HOME/GLORYX/logs/gloryx-systemd.log
+StandardError=append:$HOME/GLORYX/logs/gloryx-systemd.log
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now gloryx.service
+sudo systemctl status gloryx.service
+```
+
+```bash
+sudo systemctl stop gloryx.service
+sudo systemctl restart gloryx.service
+sudo journalctl -u gloryx.service -n 100 --no-pager
+```
+
+Do not also use `./gloryx.sh start` when systemd owns this process. If systemd is unavailable, use the helper or a provider-supported supervisor; do not install systemd into a restricted container just for GLORYX.
+
+## Config and admin authentication
+
+`ADMIN_PASSWORD` defaults to requested initial value `sujon` only when not configured. A fresh `users.json` admin record is provisioned on first terminal authentication and stores PBKDF2-HMAC-SHA256. Existing user records are preserved. Use a unique password in `.env` and protect it:
+
+```bash
+chmod 600 .env
+```
+
+Menu option 10 changes the admin password, updates the stored hash, and writes the supported setting to `.env`. Recovery after stopping the process:
+
+```bash
+./gloryx.sh stop
+./gloryx.sh reset-admin
+```
+
+The reset helper backs up first, reads the new value without echo, writes a salted hash, and retains other users. The menu accepts a terminal TTY; headless autoload does not request a password because it is not an interactive control session.
+
+## Backups, restore, and safe update
+
+Backup known runtime JSON, `.env`, and `teams/`:
+
+```bash
+./gloryx.sh backup
+ls -lh backups/
+```
+
+Keep backup files private and off-host copies encrypted. Restore only after stopping GLORYX and taking a second backup. Replace the example archive name with the exact filename:
+
+```bash
+./gloryx.sh stop
+./gloryx.sh backup
+tar -xzf backups/gloryx-YYYYMMDDTHHMMSSZ.tar.gz -C "$HOME/GLORYX"
+chmod 600 .env
+./gloryx.sh start
+```
+
+Update checks for a clean worktree, backs up, performs a fast-forward-only pull, and installs requirements. Review changes and restart deliberately:
+
+```bash
+./gloryx.sh backup
+git status --short
+./gloryx.sh update
+./gloryx.sh restart
+```
+
+## Security and limitations
+
+- There is no supported HTTP listener and thus no inbound firewall rule or dashboard URL.
+- The runtime data/ZIP archive contains sensitive user data. Keep private, do not commit new credentials, and rotate any exposed tokens before deployment.
+- Legacy aiohttp routes remain in the code but are not bound by `main()`. Do not create a custom server around them without a complete auth/CSRF/security review.
+- Existing legacy upstream code includes disabled TLS certificate verification in an account-generation path. Do not use that flow on untrusted networks until reviewed.
+- The terminal menu is an operator console, not multi-user remote admin auth. Restrict SSH keys, user accounts, and sudo access.
+
+## Tests and unverified operations
+
+Syntax/imports, Rich menu functions, filesystem changes, and local worker lifecycle can be checked in a dependency-installed environment. Live game sessions, guest registration, external clan data, protocol behavior against current servers, and reboot recovery on a real VPS depend on upstream services and deployment details and must be tested there. No functionality should be described as live-service verified without that test.

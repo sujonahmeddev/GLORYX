@@ -30,7 +30,7 @@ valid_pid(){
   fi
   return 0
 }
-usage(){ echo "Usage: ./gloryx.sh {start|interactive|stop|restart|status|logs|backup|update}"; }
+usage(){ echo "Usage: ./gloryx.sh {interactive|console|start|stop|restart|status|logs|backup|reset-admin|update|help}"; echo "interactive/console opens the SSH menu; start runs headless saved-account workers. No HTTP port is opened."; }
 
 case "${1:-}" in
   start)
@@ -42,12 +42,17 @@ case "${1:-}" in
     pid=$!
     printf '%s\n' "$pid" > "$PIDFILE"
     sleep 2
-    if kill -0 "$pid" 2>/dev/null; then echo "GLORYX started (PID $pid); log: $LOGFILE"; else rm -f "$PIDFILE"; echo 'GLORYX failed to start. Check logs:' >&2; tail -n 40 "$LOGFILE" >&2; exit 1; fi
+    if kill -0 "$pid" 2>/dev/null; then echo "GLORYX headless workers started (PID $pid; no HTTP listener); log: $LOGFILE"; else rm -f "$PIDFILE"; echo 'GLORYX failed to start. Check logs:' >&2; tail -n 40 "$LOGFILE" >&2; exit 1; fi
     ;;
-  interactive)
+  interactive|console)
     [[ -x "$PYTHON" ]] || { echo 'Missing .venv. Run ./install.sh first.' >&2; exit 1; }
+    [[ -t 0 ]] || { echo 'Interactive terminal requires an SSH/TTY session.' >&2; exit 1; }
     load_env
+    echo 'Starting GLORYX SSH control terminal (no HTTP listener).'
     exec "$PYTHON" "$ROOT/main.py" ;;
+  help|-h|--help)
+    usage
+    ;;
   stop)
     if ! valid_pid; then rm -f "$PIDFILE"; echo 'GLORYX is not running (no managed process found).'; exit 0; fi
     pid=$(cat "$PIDFILE"); kill -TERM "$pid"
