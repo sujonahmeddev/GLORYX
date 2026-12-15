@@ -15,6 +15,7 @@ import random
 import re
 import secrets
 import socket
+import signal
 import ssl
 import string
 import struct
@@ -64,8 +65,8 @@ from guest_generator import AccountGenerator, build_login_and_data_payloads
 
 # ==================== CONFIGURATION ====================
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-WEB_HOST = "0.0.0.0"
-WEB_PORT = 20000
+WEB_HOST = os.environ.get("WEB_HOST", "0.0.0.0")
+WEB_PORT = int(os.environ.get("WEB_PORT", "20000"))
 RELEASE_VERSION = "OB55"
 
 ACCOUNTS_FILE = os.path.join(CURRENT_DIR, "accounts.json")
@@ -3255,7 +3256,7 @@ async def api_change_password(request):
         return aiohttp.web.json_response({"ok": False, "error": "New password too short (min 4)"})
     users = load_users()
     u = users.get(s["username"])
-    if not u or u.get("password") != _hash_password(old_pw):
+    if not u or not _verify_password(old_pw, u.get("password", "")):
         return aiohttp.web.json_response({"ok": False, "error": "Incorrect current password"})
     u["password"] = _hash_password(new_pw)
     users[s["username"]] = u
@@ -4673,6 +4674,12 @@ def _mini_terminal_wizard():
 
 
 async def main():
+    loop = asyncio.get_running_loop()
+    main_task = asyncio.current_task()
+    try:
+        loop.add_signal_handler(signal.SIGTERM, main_task.cancel)
+    except (NotImplementedError, RuntimeError, AttributeError):
+        pass
     web_runner = aiohttp.web.AppRunner(create_web_app(), access_log=None)
     await web_runner.setup()
     web_site = aiohttp.web.TCPSite(web_runner, WEB_HOST, WEB_PORT)
@@ -4743,6 +4750,10 @@ async def main():
         await asyncio.gather(supervisor_task, *bot_state.account_workers.values(), return_exceptions=True)
     finally:
         await web_runner.cleanup()
+        try:
+            loop.remove_signal_handler(signal.SIGTERM)
+        except (NotImplementedError, RuntimeError, AttributeError):
+            pass
 
 
 if __name__ == "__main__":
