@@ -13,3 +13,6 @@ coupons.json
 notices.json
 teams/
 *.log
+.gloryx.pid
+backups/
+logs/

@@ -5,3 +5,5 @@ pycryptodome
 protobuf
 google-play-scraper
 protobuf-decoder
+urllib3
+colorama
